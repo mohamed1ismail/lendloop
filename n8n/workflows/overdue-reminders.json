@@ -1,0 +1,184 @@
+{
+  "name": "LendLoop - Overdue reminders (daily)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "w2-schedule",
+      "name": "Daily 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build today's date and the HMAC signature for the Convex GET endpoint.\n// Signature scheme (documented in the repo README): sign\n//   \"GET /n8n/overdue-loans?date=<yyyy-mm-dd>\"\nconst crypto = require('crypto');\nconst secret = $env.N8N_INBOUND_SECRET;\nif (!secret) throw new Error('N8N_INBOUND_SECRET is not set');\nconst date = new Date().toISOString().slice(0, 10);\nconst toSign = `GET /n8n/overdue-loans?date=${date}`;\nconst signature = crypto.createHmac('sha256', secret).update(toSign, 'utf8').digest('hex');\nreturn [{ json: { date, signature } }];"
+      },
+      "id": "w2-sign",
+      "name": "Sign GET request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/overdue-loans?date={{ $json.date }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "id": "w2-fetch",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per overdue loan.\nconst loans = $input.first().json.loans ?? [];\nreturn loans.map((l) => ({ json: l }));"
+      },
+      "id": "w2-split",
+      "name": "Split loans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock reminder: log it, then prepare the idempotent write-back.\n// Idempotency key = requestId + date, so a retried run never double-records.\nconst l = $input.first().json;\nconst date = new Date().toISOString().slice(0, 10);\nconsole.log(`[LendLoop reminder] to=${l.borrowerEmail} :: \"${l.toolName}\" was due back ${l.endDate} (${l.daysOverdue}d overdue).`);\nconst idempotencyKey = `${l.requestId}:${date}`;\nconst body = JSON.stringify({ requestId: l.requestId, idempotencyKey });\nconst crypto = require('crypto');\nconst signature = crypto.createHmac('sha256', $env.N8N_INBOUND_SECRET).update(body, 'utf8').digest('hex');\nreturn [{ json: { body, signature } }];"
+      },
+      "id": "w2-remind",
+      "name": "Send reminder (mock log) + sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/reminder",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "id": "w2-writeback",
+      "name": "Write reminder back to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Daily 09:00": {
+      "main": [
+        [
+          {
+            "node": "Sign GET request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign GET request": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Split loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split loans": {
+      "main": [
+        [
+          {
+            "node": "Send reminder (mock log) + sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder (mock log) + sign write-back": {
+      "main": [
+        [
+          {
+            "node": "Write reminder back to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  }
+}

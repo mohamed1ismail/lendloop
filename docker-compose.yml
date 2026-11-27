@@ -1,0 +1,22 @@
+# Self-hosted n8n for the LendLoop automations.
+# Usage: docker compose up -d   (then open http://localhost:5678)
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      # Secrets are injected through the environment, never hardcoded in workflows.
+      - N8N_SIGNING_SECRET=${N8N_SIGNING_SECRET:?set N8N_SIGNING_SECRET}
+      - N8N_INBOUND_SECRET=${N8N_INBOUND_SECRET:?set N8N_INBOUND_SECRET}
+      - CONVEX_SITE_URL=${CONVEX_SITE_URL:?set CONVEX_SITE_URL}
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
+    volumes:
+      - n8n_data:/home/node/.n8n
+volumes:
+  n8n_data:

@@ -1,0 +1,103 @@
+{
+  "name": "LendLoop - Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request-notification",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "w1-webhook",
+      "name": "Convex Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "lendloop-request-notification"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify the HMAC-SHA256 signature Convex put in x-lendloop-signature.\n// The shared secret lives in the n8n environment (N8N_SIGNING_SECRET),\n// never in the workflow itself.\nconst crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers ?? {};\nconst signature = headers['x-lendloop-signature'] ?? '';\nconst secret = $env.N8N_SIGNING_SECRET;\nif (!secret) throw new Error('N8N_SIGNING_SECRET is not set');\nconst raw = item.json.rawBody ?? JSON.stringify(item.json.body ?? item.json);\nconst expected = crypto.createHmac('sha256', secret).update(raw, 'utf8').digest('hex');\nconst a = Buffer.from(signature, 'utf8');\nconst b = Buffer.from(expected, 'utf8');\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw new Error('Invalid webhook signature');\n}\nconst body = item.json.body ?? item.json;\nreturn [{ json: body }];"
+      },
+      "id": "w1-verify",
+      "name": "Verify HMAC signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock notification: in production swap this for an email / Slack / Discord node.\n// Only the fields needed for the message are used (data minimization).\nconst b = $input.first().json;\nconst messages = {\n  created: `New borrow request for \"${b.toolName}\" (${b.startDate} -> ${b.endDate}). Lender ${b.lenderName} <${b.lenderEmail}> should review it.`,\n  approved: `Your request for \"${b.toolName}\" was approved. Borrower ${b.borrowerName} <${b.borrowerEmail}> can pick it up ${b.startDate}.`,\n  declined: `Your request for \"${b.toolName}\" was declined. Notifying ${b.borrowerName} <${b.borrowerEmail}>.`,\n  cancelled: `The request for \"${b.toolName}\" was cancelled by the borrower. Notifying ${b.lenderName} <${b.lenderEmail}>.`,\n  returned: `\"${b.toolName}\" was marked returned. Thanks ${b.borrowerName}!`,\n};\nconst message = messages[b.event] ?? `Request ${b.requestId} changed: ${b.event}`;\nconst recipient = (b.event === 'created' || b.event === 'cancelled') ? b.lenderEmail : b.borrowerEmail;\nconsole.log(`[LendLoop notification] to=${recipient} :: ${message}`);\nreturn [{ json: { notified: recipient, message, event: b.event, requestId: b.requestId } }];"
+      },
+      "id": "w1-notify",
+      "name": "Send notification (mock log)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}"
+      },
+      "id": "w1-respond",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        700,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Convex Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC signature": {
+      "main": [
+        [
+          {
+            "node": "Send notification (mock log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send notification (mock log)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  }
+}

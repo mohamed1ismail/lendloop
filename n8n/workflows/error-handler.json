@@ -1,0 +1,45 @@
+{
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "w3-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Central error handler. Set this workflow as the \"Error Workflow\" in the\n// settings of the other LendLoop workflows after import, so a failed run\n// is always visible and never fails silently.\nconst e = $input.first().json;\nconsole.error('[LendLoop error]', {\n  workflow: e.workflow?.name,\n  executionId: e.execution?.id,\n  lastNode: e.execution?.lastNodeExecuted,\n  error: e.execution?.error?.message,\n});\nreturn [{ json: { logged: true } }];"
+      },
+      "id": "w3-log",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
